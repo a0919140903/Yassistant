@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>個人助理 (雲端同步版) - 日曆、待辦、備忘錄</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght=300;400;500;700&display=swap');
+
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(rgba(20, 15, 30, 0.75), rgba(45, 30, 45, 0.85)), 
+                        url('https://images.unsplash.com/photo-1434030216411-0b793f4b4173?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+
+        .glass-panel {
+            background: rgba(30, 25, 45, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+            border-radius: 12px;
+        }
+
+        .glass-input {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+        }
+        
+        .glass-input:focus {
+            outline: none;
+            border-color: rgba(255, 255, 255, 0.5);
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        .glass-button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+
+        .glass-button:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.1);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.4);
+        }
+        
+        .event-container::-webkit-scrollbar {
+            width: 2px;
+        }
+
+        .calendar-day {
+            min-height: 75px; 
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            padding: 4px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255,255,255,0.05);
+            overflow: hidden;
+        }
+        
+        .calendar-day:hover:not(.empty) {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255,255,255,0.3);
+        }
+
+        .date-num {
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            font-size: 0.875rem;
+            margin-bottom: 4px;
+        }
+
+        .calendar-day.today .date-num {
+            background-color: #a855f7;
+            color: white;
+            font-weight: bold;
+        }
+
+        .calendar-day.empty {
+            cursor: default;
+            background: transparent;
+            border-color: transparent;
+        }
+
+        .todo-item {
+            background: rgba(45, 40, 70, 0.8);
+            border: 1px solid rgba(255,255,255,0.05);
+            transition: all 0.2s ease;
+        }
+        .todo-item:hover {
+            background: rgba(60, 55, 90, 0.8);
+        }
+
+        .memo-list-item {
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .memo-list-item.active {
+            background: rgba(255, 255, 255, 0.15);
+            border-left: 3px solid #a855f7;
+        }
+        .memo-list-item:hover:not(.active) {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 flex flex-col items-center relative overflow-hidden">
+
+    <div class="fixed top-4 right-6 z-40 flex items-center gap-3">
+        <!-- 同步狀態燈號 -->
+        <div id="sync-status" class="text-sm font-medium text-white/50 flex items-center gap-2 bg-black/20 px-3 py-1.5 rounded-full backdrop-blur-sm border border-white/10">
+            <i class="fas fa-spinner fa-spin"></i> <span data-i18n="statusConnecting">連線中...</span>
+        </div>
+        
+        <!-- Google 登入 / 登出區塊 -->
+        <div id="auth-section" class="flex items-center gap-3 bg-black/20 rounded-full backdrop-blur-sm border border-white/10 pr-1">
+            <!-- 登入按鈕 -->
+            <button id="btn-login" onclick="window.loginWithGoogle()" class="px-4 py-1.5 rounded-full text-sm font-medium flex items-center gap-2 hover:bg-white/10 transition-colors">
+                <i class="fab fa-google text-red-400"></i> <span data-i18n="btnLogin">Google 登入</span>
+            </button>
+            
+            <!-- 使用者資訊與登出 (登入後顯示) -->
+            <div id="user-profile" class="hidden items-center gap-3 pl-1">
+                <img id="user-avatar" class="w-7 h-7 rounded-full border border-white/20" src="" alt="avatar" referrerpolicy="no-referrer">
+                <span id="user-name" class="text-sm font-medium text-white/90 hidden md:inline max-w-[100px] truncate"></span>
+                <button onclick="window.logout()" class="px-3 py-1.5 rounded-full text-xs font-medium hover:bg-red-500/20 hover:text-red-300 transition-colors" title="登出">
+                    <i class="fas fa-sign-out-alt"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- 語言切換 -->
+        <button onclick="window.toggleLanguage()" class="glass-button px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2">
+            <i class="fas fa-language"></i> <span id="lang-toggle-text" data-i18n="langBtn">English</span>
+        </button>
+    </div>
+
+    <div class="w-full h-screen overflow-x-auto overflow-y-hidden flex justify-start lg:justify-center pt-16 pb-4">
+        <div class="grid grid-cols-3 gap-6 min-w-[1024px] max-w-[90rem] w-full h-[82vh]">
+            
+            <!-- 左側：待辦清單 -->
+            <div class="glass-panel p-5 flex flex-col h-full">
+                <div class="flex justify-between items-center border-b border-white/20 pb-3 mb-4 shrink-0">
+                    <h2 class="text-2xl font-bold tracking-wider" data-i18n="titleTodo">待辦清單</h2>
+                </div>
+                
+                <div class="flex items-center gap-3 mb-4 shrink-0">
+                    <button onclick="window.openAddTodoModal()" class="glass-button px-3 py-1.5 rounded-md text-sm flex items-center gap-2">
+                        <i class="fas fa-plus"></i> <span data-i18n="btnAddTask">新增任務</span>
+                    </button>
+                </div>
+
+                <div id="todo-list" class="flex-1 overflow-y-auto space-y-3 pr-2">
+                    <!-- 待辦事項 -->
+                </div>
+            </div>
+
+            <!-- 中間：備忘錄 -->
+            <div class="glass-panel p-5 flex flex-col h-full">
+                 <div class="flex justify-between items-center border-b border-white/20 pb-3 mb-4 shrink-0">
+                    <h2 class="text-2xl font-bold tracking-wider" data-i18n="titleMemo">備忘錄</h2>
+                </div>
+
+                <div class="flex flex-1 gap-4 overflow-hidden">
+                    <!-- 備忘錄分類清單 -->
+                    <div class="w-1/3 flex flex-col border-r border-white/10 pr-2 h-full">
+                        <button onclick="window.openAddMemoFolderModal()" class="glass-button w-full py-2 mb-3 rounded-full text-sm flex justify-center items-center gap-2 shrink-0">
+                            <i class="fas fa-plus"></i> <span data-i18n="btnAddPage">新增頁面</span>
+                        </button>
+                        <div id="memo-folders" class="flex-1 overflow-y-auto space-y-1">
+                            <!-- 分類列表 -->
+                        </div>
+                    </div>
+
+                    <!-- 備忘錄內容 -->
+                    <div class="w-2/3 flex flex-col h-full">
+                        <div class="flex justify-between items-center mb-2 shrink-0">
+                             <h3 id="current-memo-title" class="text-xl font-bold text-white/90"></h3>
+                             <button id="delete-memo-folder-btn" onclick="window.deleteCurrentMemoFolder()" class="text-red-400 hover:text-red-300 hidden text-sm">
+                                 <i class="fas fa-trash"></i> <span data-i18n="btnDeletePage">刪除此頁</span>
+                             </button>
+                        </div>
+                        <textarea id="memo-content" class="flex-1 w-full glass-input rounded-md p-3 resize-none" data-i18n-placeholder="noMemoContent" placeholder="選擇或新增一個頁面開始記錄..."></textarea>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側：日曆 -->
+            <div class="glass-panel p-5 flex flex-col h-full">
+                 <div class="flex justify-between items-center border-b border-white/20 pb-3 mb-4 shrink-0">
+                    <h2 class="text-2xl font-bold tracking-wider" data-i18n="titleCalendar">日曆</h2>
+                </div>
+
+                <!-- 日曆控制區 -->
+                <div class="flex justify-between items-center mb-4 px-2 shrink-0">
+                    <button onclick="window.changeMonth(-1)" class="w-8 h-8 rounded-full glass-button flex items-center justify-center hover:text-white">
+                        <i class="fas fa-chevron-left"></i>
+                    </button>
+                    <h3 id="calendar-month-year" class="text-xl font-bold tracking-widest"></h3>
+                    <button onclick="window.changeMonth(1)" class="w-8 h-8 rounded-full glass-button flex items-center justify-center hover:text-white">
+                        <i class="fas fa-chevron-right"></i>
+                    </button>
+                </div>
+
+                <!-- 星期標題 -->
+                <div class="grid grid-cols-7 gap-1 text-center mb-2 font-medium text-white/70 text-sm shrink-0">
+                    <div data-i18n="sun">週日</div><div data-i18n="mon">週一</div><div data-i18n="tue">週二</div><div data-i18n="wed">週三</div><div data-i18n="thu">週四</div><div data-i18n="fri">週五</div><div data-i18n="sat">週六</div>
+                </div>
+
+                <!-- 日曆網格 -->
+                <div class="flex-1 overflow-y-auto pr-1 pb-1">
+                    <div id="calendar-grid" class="grid grid-cols-7 gap-1.5 text-center text-sm">
+                        <!-- 日期生成區 -->
+                    </div>
+                </div>
+                
+                <!-- 日曆圖例 -->
+                <div class="pt-4 border-t border-white/10 flex flex-col gap-3 shrink-0">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs text-white/50"><i class="fas fa-tags"></i> <span data-i18n="legend">標籤圖例</span></span>
+                        <button onclick="window.openManageTagsModal()" class="text-xs text-white/50 hover:text-white flex items-center gap-1 transition-colors">
+                            <i class="fas fa-cog"></i> <span data-i18n="btnManageTags">管理標籤</span>
+                        </button>
+                    </div>
+                    <div id="calendar-legend" class="flex flex-wrap gap-3 text-xs text-white/70">
+                        <!-- 圖例生成區 -->
+                    </div>
+                </div>
+            </div>
+            
+        </div>
+    </div>
+
+    <!-- Modal: 新增待辦事項 -->
+    <div id="modal-add-todo" class="fixed inset-0 modal-overlay hidden z-50 flex items-center justify-center">
+        <div class="glass-panel p-6 w-full max-w-md m-4">
+            <h3 class="text-xl font-bold mb-4" data-i18n="modalTodoTitle">新增任務</h3>
+            <input type="text" id="new-todo-input" class="w-full glass-input rounded p-2 mb-4" data-i18n-placeholder="inputTodo" placeholder="請輸入任務內容...">
+            <div class="flex justify-end gap-2">
+                <button onclick="window.closeModal('modal-add-todo')" class="px-4 py-2 rounded text-white/70 hover:bg-white/10" data-i18n="btnCancel">取消</button>
+                <button onclick="window.addTodo()" class="px-4 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white" data-i18n="btnAdd">新增</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: 新增備忘錄分類 -->
+    <div id="modal-add-memo-folder" class="fixed inset-0 modal-overlay hidden z-50 flex items-center justify-center">
+        <div class="glass-panel p-6 w-full max-w-md m-4">
+            <h3 class="text-xl font-bold mb-4" data-i18n="modalMemoTitle">新增備忘錄頁面</h3>
+            <input type="text" id="new-memo-folder-input" class="w-full glass-input rounded p-2 mb-4" data-i18n-placeholder="inputMemo" placeholder="例如：英文(TOEIC), 行李清單...">
+            <div class="flex justify-end gap-2">
+                <button onclick="window.closeModal('modal-add-memo-folder')" class="px-4 py-2 rounded text-white/70 hover:bg-white/10" data-i18n="btnCancel">取消</button>
+                <button onclick="window.addMemoFolder()" class="px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white" data-i18n="btnCreate">建立</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: 日曆事件管理 -->
+    <div id="modal-calendar-event" class="fixed inset-0 modal-overlay hidden z-50 flex items-center justify-center">
+        <div class="glass-panel p-6 w-full max-w-md m-4">
+            <div class="flex justify-between items-center mb-4">
+                <h3 id="event-modal-date-title" class="text-xl font-bold"></h3>
+                <button onclick="window.closeModal('modal-calendar-event')" class="text-white/50 hover:text-white"><i class="fas fa-times"></i></button>
+            </div>
+            
+            <div id="day-events-list" class="mb-4 space-y-2 max-h-40 overflow-y-auto"></div>
+
+            <hr class="border-white/10 my-4">
+            
+            <h4 class="font-medium mb-2" data-i18n="btnAddTag">新增事件標籤</h4>
+            <input type="text" id="new-event-title" class="w-full glass-input rounded p-2 mb-3" data-i18n-placeholder="inputEvent" placeholder="事件名稱...">
+            
+            <div class="mb-4">
+                <label class="block text-sm text-white/70 mb-1" data-i18n="labelColor">選擇顏色標籤</label>
+                <div class="flex flex-wrap gap-3" id="color-picker"></div>
+            </div>
+
+            <div class="flex justify-end gap-2">
+                <button onclick="window.addCalendarEvent()" class="w-full py-2 rounded bg-indigo-600 hover:bg-indigo-500 text-white" data-i18n="btnAddTag">新增標籤</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: 管理標籤 -->
+    <div id="modal-manage-tags" class="fixed inset-0 modal-overlay hidden z-50 flex items-center justify-center">
+        <div class="glass-panel p-6 w-full max-w-md m-4">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold" data-i18n="modalTagTitle">管理標籤</h3>
+                <button onclick="window.closeModal('modal-manage-tags')" class="text-white/50 hover:text-white"><i class="fas fa-times"></i></button>
+            </div>
+            
+            <div id="tags-list" class="mb-4 space-y-2 max-h-48 overflow-y-auto pr-2"></div>
+
+            <hr class="border-white/10 my-4">
+            
+            <h4 class="font-medium mb-2 text-sm text-white/70" data-i18n="subtitleCustomTag">新增自訂標籤</h4>
+            <div class="flex gap-2 mb-4">
+                <input type="color" id="new-tag-color" class="h-10 w-12 rounded cursor-pointer bg-transparent border-0 p-0 shadow-sm" value="#a855f7">
+                <input type="text" id="new-tag-label" class="flex-1 glass-input rounded p-2" data-i18n-placeholder="inputCustomTag" placeholder="標籤意義...">
+            </div>
+
+            <div class="flex justify-end">
+                <button onclick="window.addNewTag()" class="w-full py-2 rounded bg-green-600 hover:bg-green-500 text-white transition-colors" data-i18n="btnAddLegend">新增至圖例</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Iframe 沙盒安全限制警告說明 -->
+    <div id="modal-iframe-warning" class="fixed inset-0 modal-overlay hidden z-50 flex items-center justify-center">
+        <div class="glass-panel p-6 w-full max-w-lg m-4 border-yellow-500/30">
+            <div class="flex items-center gap-3 text-yellow-400 mb-4">
+                <i class="fas fa-exclamation-triangle text-2xl animate-pulse"></i>
+                <h3 class="text-xl font-bold">偵測到瀏覽器沙盒限制 (Browser Sandbox Alert)</h3>
+            </div>
+            <p class="text-sm text-white/80 leading-relaxed mb-4">
+                由於目前的對話預覽（Iframe）具有極高的安全限制，瀏覽器會<strong class="text-yellow-400 font-semibold">強制攔截 Google 帳戶的彈出登入視窗</strong>。
+            </p>
+            <div class="bg-black/30 rounded p-4 mb-4 border border-white/5 space-y-2 text-sm text-white/90">
+                <div class="flex items-start gap-2">
+                    <span class="flex items-center justify-center w-5 h-5 rounded-full bg-purple-600 text-xs">1</span>
+                    <p>請點擊程式編輯器右上角的 <strong class="text-purple-400">「下載檔案」</strong> 按鈕，將這份 <code>index.html</code> 儲存至您的電腦中。</p>
+                </div>
+                <div class="flex items-start gap-2">
+                    <span class="flex items-center justify-center w-5 h-5 rounded-full bg-purple-600 text-xs">2</span>
+                    <p>在電腦中直接<strong class="text-purple-400">雙擊打開</strong>該檔案，此時點擊 Google 登入即能完美運作並跨平台同步！</p>
+                </div>
+            </div>
+            <div class="flex justify-end">
+                <button onclick="window.closeModal('modal-iframe-warning')" class="px-6 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white transition-all text-sm font-semibold">
+                    我知道了 (Got it)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase 基礎設定 (由 Canvas 環境自動提供)
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        // ===== 狀態管理 =====
+        let currentDate = new Date();
+        let selectedDate = new Date();
+        let selectedEventDate = null;
+        let currentMemoId = null;
+        let currentUser = null;
+        let isSyncing = false;
+        let syncUnsubscribe = null;
+
+        // 本機預設資料 (空白狀態)
+        let data = { todos: [], memos: [], events: {}, tags: [] };
+
+        // ===== Firebase 認證與同步 =====
+        const initAuth = async () => {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (err) {
+                console.error("Authentication Error:", err);
+                document.getElementById('sync-status').innerHTML = '<i class="fas fa-exclamation-triangle text-red-400"></i> <span class="hidden md:inline" data-i18n="statusAuthError">驗證失敗</span>';
+                applyTranslations();
+            }
+        };
+
+        initAuth(); // 開始預設登入流程
+
+        onAuthStateChanged(auth, (user) => {
+            currentUser = user;
+            
+            const btnLogin = document.getElementById('btn-login');
+            const userProfile = document.getElementById('user-profile');
+            const userName = document.getElementById('user-name');
+            const userAvatar = document.getElementById('user-avatar');
+
+            if (user) {
+                // 檢查是否為真實 Google 帳號 (非匿名)
+                const isAnonymous = user.isAnonymous || (user.providerData && user.providerData.length === 0);
+
+                if (!isAnonymous) {
+                    btnLogin.classList.add('hidden');
+                    userProfile.classList.remove('hidden');
+                    userProfile.classList.add('flex');
+                    userName.textContent = user.displayName || user.email || 'User';
+                    userAvatar.src = user.photoURL || 'https://via.placeholder.com/150';
+                } else {
+                    btnLogin.classList.remove('hidden');
+                    userProfile.classList.add('hidden');
+                    userProfile.classList.remove('flex');
+                }
+
+                document.getElementById('sync-status').innerHTML = '<i class="fas fa-cloud text-green-400"></i> <span class="hidden md:inline" data-i18n="statusConnected">已連線</span>';
+                
+                // 更換帳號時重置本地端暫存，等待從雲端拉取該帳號專屬資料
+                data = { todos: [], memos: [], events: {}, tags: [] };
+                
+                if (syncUnsubscribe) syncUnsubscribe();
+                setupCloudListener();
+                applyTranslations();
+            } else {
+                if (syncUnsubscribe) syncUnsubscribe();
+            }
+        });
+
+        // Google 登入功能 (優化錯誤捕獲機制並顯示彈窗說明)
+        window.loginWithGoogle = async function() {
+            const provider = new GoogleAuthProvider();
+            try {
+                const statusEl = document.getElementById('sync-status');
+                statusEl.innerHTML = '<i class="fas fa-spinner fa-spin text-blue-400"></i> <span class="hidden md:inline" data-i18n="statusLoggingIn">登入中...</span>';
+                applyTranslations();
+                
+                await signInWithPopup(auth, provider);
+            } catch (error) {
+                console.error("Google Auth Error:", error);
+                
+                // 觸發自訂沙盒說明提示窗，完美引導使用者
+                document.getElementById('modal-iframe-warning').classList.remove('hidden');
+                
+                const statusEl = document.getElementById('sync-status');
+                statusEl.innerHTML = `<i class="fas fa-exclamation-triangle text-yellow-400"></i> <span class="hidden md:inline">受限於沙盒</span>`;
+                
+                setTimeout(() => {
+                    if (currentUser) {
+                        statusEl.innerHTML = '<i class="fas fa-cloud text-green-400"></i> <span class="hidden md:inline" data-i18n="statusConnected">已連線</span>';
+                        applyTranslations();
+                    }
+                }, 4000);
+            }
+        };
+
+        // 登出功能
+        window.logout = async function() {
+            try {
+                if (syncUnsubscribe) syncUnsubscribe();
+                await signOut(auth);
+                // 登出後退回預設狀態 (匿名)
+                localStorage.removeItem('personalAssistantData');
+                data = { todos: [], memos: [], events: {}, tags: [] };
+                renderAll();
+                initAuth(); 
+            } catch (error) {
+                console.error("Logout Error:", error);
+            }
+        };
+
+        function setupCloudListener() {
+            if (!currentUser) return;
+            const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'personalAssistant', 'data');
+            
+            syncUnsubscribe = onSnapshot(docRef, (snapshot) => {
+                if (snapshot.exists()) {
+                    const cloudData = snapshot.data().appData;
+                    if (JSON.stringify(cloudData) !== JSON.stringify(data)) {
+                        data = cloudData;
+                        localStorage.setItem('personalAssistantData', JSON.stringify(data));
+                        renderAll(); 
+                    }
+                } else {
+                    // 雲端還沒有資料，載入預設資料並上傳
+                    data.memos.push({ id: generateId(), title: t('defaultMemoTitle'), content: t('defaultMemoContent') });
+                    setupDefaultTags(); 
+                }
+            }, (error) => {
+                console.error("Sync listener error:", error);
+                document.getElementById('sync-status').innerHTML = '<i class="fas fa-exclamation-circle text-yellow-400"></i> <span class="hidden md:inline" data-i18n="statusError">同步中斷</span>';
+                applyTranslations();
+            });
+        }
+
+        async function syncToCloud() {
+            if (!currentUser || isSyncing) return;
+            isSyncing = true;
+            try {
+                const statusEl = document.getElementById('sync-status');
+                statusEl.innerHTML = '<i class="fas fa-sync fa-spin text-blue-400"></i> <span class="hidden md:inline" data-i18n="statusSaving">儲存中...</span>';
+                applyTranslations();
+
+                const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'personalAssistant', 'data');
+                await setDoc(docRef, { appData: data, timestamp: new Date().toISOString() });
+                
+                statusEl.innerHTML = '<i class="fas fa-cloud-upload-alt text-green-400"></i> <span class="hidden md:inline" data-i18n="statusSaved">已儲存</span>';
+                applyTranslations();
+                
+                setTimeout(() => {
+                    if(currentUser) {
+                        statusEl.innerHTML = '<i class="fas fa-cloud text-green-400"></i> <span class="hidden md:inline" data-i18n="statusConnected">已連線</span>';
+                        applyTranslations();
+                    }
+                }, 2000);
+            } catch (err) {
+                console.error("Upload error:", err);
+            } finally {
+                isSyncing = false;
+            }
+        }
+
+        // 統一儲存函數
+        function saveData() {
+            localStorage.setItem('personalAssistantData', JSON.stringify(data));
+            syncToCloud();
+        }
+
+        // ===== 語言 i18n =====
+        const i18n = {
+            zh: {
+                titleTodo: "待辦清單", btnAddTask: "新增任務", titleMemo: "備忘錄", btnAddPage: "新增頁面", btnDeletePage: "刪除此頁",
+                titleCalendar: "日曆", legend: "標籤圖例", btnManageTags: "管理標籤",
+                sun: "週日", mon: "週一", tue: "週二", wed: "週三", thu: "週四", fri: "週五", sat: "週六",
+                modalTodoTitle: "新增任務", inputTodo: "請輸入任務內容...", btnCancel: "取消", btnAdd: "新增",
+                modalMemoTitle: "新增備忘錄頁面", inputMemo: "例如：英文(TOEIC), 行李清單...", btnCreate: "建立",
+                eventTitleSuffix: "事件", inputEvent: "事件名稱...", labelColor: "選擇顏色標籤", btnAddTag: "新增標籤",
+                modalTagTitle: "管理標籤", subtitleCustomTag: "新增自訂標籤", inputCustomTag: "標籤意義...",
+                btnAddLegend: "新增至圖例", noTodo: "目前沒有待辦事項", noMemoPage: "無頁面", noMemoContent: "選擇或新增一個頁面開始記錄...",
+                noTags: "尚無標籤，請點擊「管理標籤」新增", noTagsModal: "目前沒有標籤", noColorOptions: "請先在日曆下方新增標籤",
+                noEvents: "本日無標記事件", langBtn: "English", tagCafe: "咖啡廳", tagImportant: "重要/報告", tagMeeting: "會議", tagLeisure: "休閒",
+                statusConnecting: "連線中...", statusConnected: "已連線", statusSaving: "儲存中...", statusSaved: "已儲存", statusError: "同步中斷", statusAuthError: "驗證失敗",
+                btnLogin: "Google 登入", btnLogout: "登出", loginFailed: "登入失敗 (彈出視窗被阻擋，請下載使用)", statusLoggingIn: "登入中...",
+                defaultMemoTitle: "歡迎使用", defaultMemoContent: "這裡可以記錄任何你想記下來的事情。\n登入 Google 帳號可享有跨裝置同步服務。"
+            },
+            en: {
+                titleTodo: "To-Do List", btnAddTask: "Add Task", titleMemo: "Memos", btnAddPage: "Add Page", btnDeletePage: "Delete Page",
+                titleCalendar: "Calendar", legend: "Tag Legend", btnManageTags: "Manage Tags",
+                sun: "Sun", mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat",
+                modalTodoTitle: "Add Task", inputTodo: "Enter task details...", btnCancel: "Cancel", btnAdd: "Add",
+                modalMemoTitle: "Add Memo Page", inputMemo: "e.g., English(TOEIC), Packing List...", btnCreate: "Create",
+                eventTitleSuffix: "Events", inputEvent: "Event name...", labelColor: "Select Color Tag", btnAddTag: "Add Tag",
+                modalTagTitle: "Manage Tags", subtitleCustomTag: "Add Custom Tag", inputCustomTag: "Meaning...",
+                btnAddLegend: "Add to Legend", noTodo: "No tasks currently", noMemoPage: "No Page", noMemoContent: "Select or add a page to start...",
+                noTags: "No tags, click 'Manage Tags' to add", noTagsModal: "No tags currently", noColorOptions: "Please add tags in the calendar first",
+                noEvents: "No events marked today", langBtn: "中文", tagCafe: "Cafe", tagImportant: "Important/Report", tagMeeting: "Meeting", tagLeisure: "Leisure",
+                statusConnecting: "Connecting...", statusConnected: "Connected", statusSaving: "Saving...", statusSaved: "Saved", statusError: "Sync Error", statusAuthError: "Auth Failed",
+                btnLogin: "Google Login", btnLogout: "Logout", loginFailed: "Login failed (Popup blocked by iframe)", statusLoggingIn: "Logging in...",
+                defaultMemoTitle: "Welcome", defaultMemoContent: "You can record anything here.\nLogin with Google to sync across devices."
+            }
+        };
+
+        let currentLang = localStorage.getItem('personalAssistantLang') || 'zh';
+
+        function t(key) { return i18n[currentLang][key] || key; }
+
+        window.toggleLanguage = function() {
+            currentLang = currentLang === 'zh' ? 'en' : 'zh';
+            localStorage.setItem('personalAssistantLang', currentLang);
+            applyTranslations();
+        };
+
+        function applyTranslations() {
+            document.querySelectorAll('[data-i18n]').forEach(el => el.textContent = t(el.getAttribute('data-i18n')));
+            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder'))));
+            renderAll();
+        }
+
+        // ===== 核心畫面渲染 =====
+        function renderAll() {
+            renderCalendar();
+            renderTodoList();
+            renderMemoFolders();
+            renderLegend();
+            renderColorPicker();
+            if (!document.getElementById('modal-manage-tags').classList.contains('hidden')) renderTagsList();
+            if (!document.getElementById('modal-calendar-event').classList.contains('hidden')) {
+                renderDayEventsList();
+                updateEventModalTitle();
+            }
+        }
+
+        function setupDefaultTags() {
+            data.tags = [
+                { id: generateId(), color: '#8B4513', label: t('tagCafe') },
+                { id: generateId(), color: '#EF4444', label: t('tagImportant') },
+                { id: generateId(), color: '#3B82F6', label: t('tagMeeting') },
+                { id: generateId(), color: '#10B981', label: t('tagLeisure') }
+            ];
+            saveData();
+        }
+
+        function generateId() { return Date.now().toString(36) + Math.random().toString(36).substr(2); }
+        function formatDate(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; }
+
+        // ===== 日曆邏輯 =====
+        function renderCalendar() {
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            document.getElementById('calendar-month-year').textContent = `${year} / ${String(month + 1).padStart(2, '0')}`;
+            
+            const grid = document.getElementById('calendar-grid');
+            grid.innerHTML = '';
+
+            const firstDay = new Date(year, month, 1).getDay(); 
+            const daysInMonth = new Date(year, month + 1, 0).getDate(); 
+            const today = new Date();
+
+            for (let i = 0; i < firstDay; i++) {
+                grid.innerHTML += `<div class="calendar-day empty"></div>`;
+            }
+
+            for (let i = 1; i <= daysInMonth; i++) {
+                const dateObj = new Date(year, month, i);
+                const dateString = formatDate(dateObj);
+                
+                const dayDiv = document.createElement('div');
+                dayDiv.className = `calendar-day ${dateObj.toDateString() === today.toDateString() ? 'today' : ''}`;
+                dayDiv.innerHTML = `<span class="date-num">${i}</span>`;
+
+                if (data.events[dateString] && data.events[dateString].length > 0) {
+                    const eventsContainer = document.createElement('div');
+                    eventsContainer.className = 'w-full flex flex-col gap-1 event-container overflow-y-auto max-h-[50px]';
+                    data.events[dateString].forEach(evt => {
+                        eventsContainer.innerHTML += `<div class="text-[10px] px-1 py-[2px] rounded truncate text-white shadow-sm w-full text-left leading-tight" style="background-color: ${evt.color}">${evt.title}</div>`;
+                    });
+                    dayDiv.appendChild(eventsContainer);
+                }
+
+                dayDiv.onclick = () => window.openEventModal(dateString);
+                grid.appendChild(dayDiv);
+            }
+        }
+
+        window.changeMonth = function(delta) {
+            currentDate.setMonth(currentDate.getMonth() + delta);
+            renderCalendar();
+        };
+
+        // ===== 日曆事件管理 =====
+        function updateEventModalTitle() {
+            if (!selectedEventDate) return;
+            const [y, m, d] = selectedEventDate.split('-');
+            document.getElementById('event-modal-date-title').textContent = currentLang === 'zh' ? `${y}年${m}月${d}日 ${t('eventTitleSuffix')}` : `${y}/${m}/${d} ${t('eventTitleSuffix')}`;
+        }
+
+        window.openEventModal = function(dateString) {
+            selectedEventDate = dateString;
+            updateEventModalTitle();
+            document.getElementById('new-event-title').value = ''; 
+            renderDayEventsList();
+            document.getElementById('modal-calendar-event').classList.remove('hidden');
+        };
+
+        function renderDayEventsList() {
+            const list = document.getElementById('day-events-list');
+            const events = data.events[selectedEventDate] || [];
+            
+            if (events.length === 0) {
+                list.innerHTML = `<p class="text-white/50 text-sm italic">${t('noEvents')}</p>`;
+                return;
+            }
+
+            list.innerHTML = events.map(evt => `
+                <div class="flex justify-between items-center p-2 rounded bg-white/5 border border-white/10 text-sm">
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded" style="background-color: ${evt.color}"></div>
+                        <span>${evt.title}</span>
+                    </div>
+                    <button onclick="window.deleteEvent('${selectedEventDate}', '${evt.id}')" class="text-red-400 hover:text-red-300"><i class="fas fa-times"></i></button>
+                </div>
+            `).join('');
+        }
+
+        window.addCalendarEvent = function() {
+            const title = document.getElementById('new-event-title').value.trim();
+            if (!title) return;
+
+            let color = data.tags.length > 0 ? data.tags[0].color : '#a855f7'; 
+            document.getElementsByName('event-color').forEach(radio => { if (radio.checked) color = radio.value; });
+
+            if (!data.events[selectedEventDate]) data.events[selectedEventDate] = [];
+            data.events[selectedEventDate].push({ id: generateId(), title: title, color: color });
+            saveData();
+            renderDayEventsList();
+            renderCalendar(); 
+            document.getElementById('new-event-title').value = '';
+        };
+
+        window.deleteEvent = function(dateStr, eventId) {
+            if (data.events[dateStr]) {
+                data.events[dateStr] = data.events[dateStr].filter(e => e.id !== eventId);
+                if (data.events[dateStr].length === 0) delete data.events[dateStr];
+                saveData();
+                renderDayEventsList();
+                renderCalendar();
+            }
+        };
+
+        // ===== 標籤圖例與管理 =====
+        function renderLegend() {
+            const container = document.getElementById('calendar-legend');
+            if (data.tags.length === 0) {
+                container.innerHTML = `<span class="text-white/30 text-xs">${t('noTags')}</span>`;
+                return;
+            }
+            container.innerHTML = data.tags.map(tag => `<div class="flex items-center gap-1"><div class="w-3 h-3 rounded shadow-sm" style="background-color: ${tag.color}"></div> ${tag.label}</div>`).join('');
+        }
+
+        function renderColorPicker() {
+            const picker = document.getElementById('color-picker');
+            if (data.tags.length === 0) {
+                picker.innerHTML = `<span class="text-white/30 text-sm">${t('noColorOptions')}</span>`;
+                return;
+            }
+            picker.innerHTML = data.tags.map((tag, i) => `
+                <label class="cursor-pointer group relative flex flex-col items-center">
+                    <input type="radio" name="event-color" value="${tag.color}" class="hidden peer" ${i === 0 ? 'checked' : ''}>
+                    <div class="w-8 h-8 rounded-full shadow-md peer-checked:ring-2 ring-white ring-offset-2 ring-offset-transparent transition-all" style="background-color: ${tag.color}"></div>
+                    <span class="absolute -bottom-6 opacity-0 group-hover:opacity-100 transition-opacity bg-black/80 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap pointer-events-none z-10">${tag.label}</span>
+                </label>
+            `).join('');
+        }
+
+        window.openManageTagsModal = function() {
+            document.getElementById('new-tag-label').value = '';
+            renderTagsList();
+            document.getElementById('modal-manage-tags').classList.remove('hidden');
+        };
+
+        function renderTagsList() {
+            const list = document.getElementById('tags-list');
+            if (data.tags.length === 0) {
+                list.innerHTML = `<p class="text-white/50 text-sm italic">${t('noTagsModal')}</p>`;
+                return;
+            }
+            list.innerHTML = data.tags.map(tag => `
+                <div class="flex justify-between items-center p-2 rounded bg-white/5 border border-white/10 text-sm">
+                    <div class="flex items-center gap-2"><div class="w-4 h-4 rounded shadow-sm" style="background-color: ${tag.color}"></div><span>${tag.label}</span></div>
+                    <button onclick="window.deleteTag('${tag.id}')" class="text-red-400 hover:text-red-300"><i class="fas fa-trash"></i></button>
+                </div>
+            `).join('');
+        }
+
+        window.addNewTag = function() {
+            const label = document.getElementById('new-tag-label').value.trim();
+            const color = document.getElementById('new-tag-color').value;
+            if (!label) return;
+            data.tags.push({ id: generateId(), color: color, label: label });
+            saveData();
+            renderTagsList(); renderLegend(); renderColorPicker(); 
+            document.getElementById('new-tag-label').value = '';
+        };
+
+        window.deleteTag = function(tagId) {
+            data.tags = data.tags.filter(t => t.id !== tagId);
+            saveData();
+            renderTagsList(); renderLegend(); renderColorPicker();
+        };
+
+        // ===== 待辦事項 =====
+        function renderTodoList() {
+            const list = document.getElementById('todo-list');
+            const displayTodos = data.todos.filter(t => t.date === formatDate(selectedDate));
+
+            if (displayTodos.length === 0) {
+                list.innerHTML = `<div class="text-center text-white/50 mt-10">${t('noTodo')}</div>`;
+                return;
+            }
+
+            list.innerHTML = displayTodos.map(todo => `
+                <div class="todo-item p-3 rounded-lg flex items-center justify-between group ${todo.completed ? 'opacity-50' : ''}">
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <button onclick="window.toggleTodo('${todo.id}')" class="flex-shrink-0 w-6 h-6 rounded-full border-2 ${todo.completed ? 'border-purple-500 bg-purple-500' : 'border-white/50 hover:border-white'} flex items-center justify-center transition-colors">
+                            ${todo.completed ? '<i class="fas fa-check text-white text-xs"></i>' : ''}
+                        </button>
+                        <span class="truncate ${todo.completed ? 'line-through text-white/70' : ''}">${todo.text}</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="window.deleteTodo('${todo.id}')" class="text-white/30 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"><i class="fas fa-trash"></i></button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.openAddTodoModal = function() {
+            document.getElementById('new-todo-input').value = '';
+            document.getElementById('modal-add-todo').classList.remove('hidden');
+            setTimeout(() => document.getElementById('new-todo-input').focus(), 50);
+        };
+
+        window.addTodo = function() {
+            const text = document.getElementById('new-todo-input').value.trim();
+            if (!text) return;
+            data.todos.push({ id: generateId(), text: text, completed: false, date: formatDate(selectedDate) });
+            saveData();
+            renderTodoList();
+            window.closeModal('modal-add-todo');
+        };
+
+        window.toggleTodo = function(id) {
+            const todo = data.todos.find(t => t.id === id);
+            if (todo) { todo.completed = !todo.completed; saveData(); renderTodoList(); }
+        };
+
+        window.deleteTodo = function(id) {
+            data.todos = data.todos.filter(t => t.id !== id);
+            saveData();
+            renderTodoList();
+        };
+
+        // ===== 備忘錄 =====
+        function renderMemoFolders() {
+            const container = document.getElementById('memo-folders');
+            
+            if (data.memos.length === 0) {
+                document.getElementById('current-memo-title').textContent = t('noMemoPage');
+                document.getElementById('memo-content').value = '';
+                document.getElementById('memo-content').disabled = true;
+                document.getElementById('delete-memo-folder-btn').classList.add('hidden');
+                container.innerHTML = '';
+                return;
+            }
+
+            container.innerHTML = data.memos.map(memo => `
+                <div onclick="window.selectMemo('${memo.id}')" class="memo-list-item px-3 py-2 rounded-md text-sm truncate flex items-center gap-2 ${memo.id === currentMemoId ? 'active' : ''}">
+                    <i class="fas fa-grip-vertical text-white/30 text-xs"></i> ${memo.title}
+                </div>
+            `).join('');
+
+            if (!currentMemoId) window.selectMemo(data.memos[0].id);
+        }
+
+        window.selectMemo = function(id) {
+            currentMemoId = id;
+            const memo = data.memos.find(m => m.id === id);
+            if (memo) {
+                document.getElementById('current-memo-title').textContent = memo.title;
+                document.getElementById('memo-content').value = memo.content;
+                document.getElementById('memo-content').disabled = false;
+                document.getElementById('delete-memo-folder-btn').classList.remove('hidden');
+            }
+            
+            // 更新 active 樣式
+            document.querySelectorAll('.memo-list-item').forEach(el => el.classList.remove('active'));
+            const activeEl = Array.from(document.querySelectorAll('.memo-list-item')).find(el => el.textContent.includes(memo.title));
+            if(activeEl) activeEl.classList.add('active');
+        };
+
+        window.openAddMemoFolderModal = function() {
+            document.getElementById('new-memo-folder-input').value = '';
+            document.getElementById('modal-add-memo-folder').classList.remove('hidden');
+            setTimeout(() => document.getElementById('new-memo-folder-input').focus(), 50);
+        };
+
+        window.addMemoFolder = function() {
+            const title = document.getElementById('new-memo-folder-input').value.trim();
+            if (!title) return;
+            const newMemo = { id: generateId(), title: title, content: '' };
+            data.memos.push(newMemo);
+            saveData();
+            window.selectMemo(newMemo.id); 
+            renderMemoFolders();
+            window.closeModal('modal-add-memo-folder');
+        };
+
+        window.deleteCurrentMemoFolder = function() {
+            if (!currentMemoId) return;
+            data.memos = data.memos.filter(m => m.id !== currentMemoId);
+            currentMemoId = null;
+            saveData();
+            renderMemoFolders();
+        };
+
+        // 即時儲存備忘錄內容
+        document.getElementById('memo-content').addEventListener('input', (e) => {
+            if (currentMemoId) {
+                const memo = data.memos.find(m => m.id === currentMemoId);
+                if (memo) { memo.content = e.target.value; saveData(); }
+            }
+        });
+
+        // ===== 實用工具與監聽 =====
+        window.closeModal = function(modalId) {
+            document.getElementById(modalId).classList.add('hidden');
+        };
+
+        document.getElementById('new-todo-input').addEventListener('keypress', e => { if (e.key === 'Enter') window.addTodo(); });
+        document.getElementById('new-memo-folder-input').addEventListener('keypress', e => { if (e.key === 'Enter') window.addMemoFolder(); });
+        document.getElementById('new-event-title').addEventListener('keypress', e => { if (e.key === 'Enter') window.addCalendarEvent(); });
+        document.getElementById('new-tag-label').addEventListener('keypress', e => { if (e.key === 'Enter') window.addNewTag(); });
+
+        applyTranslations();
+    </script>
+</body>
+</html>
